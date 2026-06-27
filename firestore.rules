@@ -1,0 +1,30 @@
+rules_version = '2';
+
+// Regras do Firestore para o Barter Pro.
+// Estrutura: colecao raiz "usuarios" (1 doc por usuario, ID = UID) e
+// "empresas/{empresaId}/..." para campanhas, lojas, custos, config e cotacoes.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // empresaId do usuario logado (lido do proprio doc em "usuarios")
+    function myEmpresa() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.empresaId;
+    }
+
+    // Usuarios: qualquer usuario logado pode ler (para montar listas/ranking)
+    // e o diretor cria novos usuarios. Ajuste se quiser restringir mais.
+    match /usuarios/{uid} {
+      allow read: if signedIn();
+      allow write: if signedIn();
+    }
+
+    // Dados da empresa: so quem pertence aquela empresa pode ler/escrever.
+    match /empresas/{empresaId}/{document=**} {
+      allow read, write: if signedIn() && myEmpresa() == empresaId;
+    }
+  }
+}
