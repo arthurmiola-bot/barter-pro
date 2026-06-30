@@ -83,6 +83,8 @@ select.field{cursor:pointer}
 .bar-sel{flex:1;background:rgba(255,255,255,.12);border:1.5px solid rgba(255,255,255,.25);border-radius:8px;color:#fff;font-size:13px;font-weight:700;padding:6px 10px;outline:none}
 .bar-sel option{background:var(--navy);color:#fff}
 .grao-bar{background:var(--grain);padding:8px 12px;display:flex;align-items:center;gap:8px;flex-shrink:0}
+.funrural-line{background:#6f5618;color:#fff;font-size:10px;font-weight:600;padding:3px 12px;text-align:center;letter-spacing:.02em}
+.funrural-line:empty{display:none}
 .grao-bar label{font-size:10px;font-weight:800;color:rgba(255,255,255,.85);letter-spacing:.1em;white-space:nowrap;text-transform:uppercase}
 .bar-inp{flex:1;background:rgba(255,255,255,.95);border:1.5px solid rgba(255,255,255,.4);border-radius:8px;color:var(--text);font-size:14px;font-weight:700;padding:6px 10px;outline:none;-moz-appearance:textfield}
 .bar-inp::-webkit-outer-spin-button,.bar-inp::-webkit-inner-spin-button{-webkit-appearance:none}
@@ -398,6 +400,7 @@ select.field{cursor:pointer}
       <label>R$/SACA</label>
       <input class="bar-inp" id="grao-preco" type="number" inputmode="decimal" placeholder="0,00" style="max-width:100px"/>
     </div>
+    <div class="funrural-line" id="funrural-line"></div>
     <div class="scroll-area pb-bottom" id="v-scroll">
       <div class="card">
         <span class="lbl">Cliente</span>
@@ -467,6 +470,7 @@ select.field{cursor:pointer}
       <label>R$/SACA</label>
       <input class="bar-inp" id="precos-grao-preco" type="number" inputmode="decimal" placeholder="0,00" style="max-width:100px"/>
     </div>
+    <div class="funrural-line" id="precos-funrural-line"></div>
     <div class="scroll-area" style="padding-bottom:30px">
       <div class="card">
         <div class="search-wrap" style="margin-bottom:8px">
@@ -585,6 +589,7 @@ select.field{cursor:pointer}
         <span class="lbl">Taxas Financeiras</span>
         <div class="config-row"><label>Juros (% a.m.)</label><input type="number" id="taxa-juros-inp" value="1.5" min="0" step="0.01"/><span>%</span></div>
         <div class="config-row"><label>Antecipacao (% a.m.)</label><input type="number" id="taxa-ant-inp" value="1.0" min="0" step="0.01"/><span>%</span></div>
+        <div class="config-row"><label>Funrural (% sobre o grao)</label><input type="number" id="taxa-funrural-inp" value="1.63" min="0" step="0.01"/><span>%</span></div>
       </div>
       <div class="card">
         <span class="lbl">Grupos e Margens</span>
@@ -671,7 +676,7 @@ function configRef(id){ return doc(db, empPath(), 'config', id); }
 
 var currentUser=null, userData=null;
 var campanhas=[], lojas=[], grupos=[], baseCustos=[];
-var margemPorGrupo={}, taxaJuros=1.5, taxaAnt=1.0, margemMin=15, alcadaGer=10;
+var margemPorGrupo={}, taxaJuros=1.5, taxaAnt=1.0, margemMin=15, alcadaGer=10, funrural=1.63;
 var campAtual="", mesIdx=0, DATAS=[], cart=[], editingCotId=null, excelData=[], grupoAtual="";
 var precoGrao=0, graoNome="Soja";
 var gerenteFiltered=[], pendentesAprovacao=0;
@@ -757,11 +762,21 @@ function findCusto(p){
 function getCustoItem(p){ var bc=findCusto(p); if(!bc) return 0; return correctCusto(bc.custo,bc.mesRef,DATAS[mesIdx]||''); }
 function getValorizacao(p){ var bc=findCusto(p); if(!bc) return 0; return parseFloat(bc.valorizacao)||0; }
 function getPrecoLista(p){ var custo=getCustoItem(p); if(!custo) return 0; var mg=margemPorGrupo[p.grupo]||25; return custo/(1-mg/100); }
+// Preco liquido do grao por saca (ja descontando o Funrural)
+function precoGraoLiq(){ return precoGrao>0 ? precoGrao*(1-funrural/100) : 0; }
+function updateFunruralLine(){
+  var liq=precoGraoLiq();
+  var fr=(funrural||0).toLocaleString('pt-BR',{maximumFractionDigits:2});
+  var txt = precoGrao>0 ? 'Funrural '+fr+'% — grao liquido R$ '+fmtBRL(liq)+'/sc'
+                        : 'Funrural '+fr+'% sera descontado do valor do grao';
+  ['funrural-line','precos-funrural-line'].forEach(function(id){ var e=document.getElementById(id); if(e) e.textContent=txt; });
+}
 function getPrecoListaSacas(p){
   if(!(precoGrao>0)) return 0;
   var listaRS=getPrecoLista(p); if(!listaRS) return 0;
   var val=getValorizacao(p);
-  return (listaRS*(1-val/100))/precoGrao;
+  var liq=precoGraoLiq(); if(!liq) return 0;
+  return (listaRS*(1-val/100))/liq;
 }
 function negSacas(item){ return item.negTouched ? (item.neg||0) : getPrecoListaSacas(item.p); }
 function mgClass(mg,min){ return mg>=min?'ok':mg>=0?'warn':'danger'; }
@@ -881,25 +896,27 @@ async function loadConfig(){
   if(!OK) return;
   try{
     var snap=await getDoc(configRef('geral'));
-    if(snap.exists()){ var d=snap.data(); margemMin=d.margemMin||15; alcadaGer=d.alcadaGer||10; taxaJuros=d.taxaJuros||1.5; taxaAnt=d.taxaAnt||1.0; if(d.margemPorGrupo) margemPorGrupo=Object.assign(margemPorGrupo,d.margemPorGrupo); }
+    if(snap.exists()){ var d=snap.data(); margemMin=d.margemMin||15; alcadaGer=d.alcadaGer||10; taxaJuros=d.taxaJuros||1.5; taxaAnt=d.taxaAnt||1.0; funrural=(d.funrural!==undefined?d.funrural:1.63); if(d.margemPorGrupo) margemPorGrupo=Object.assign(margemPorGrupo,d.margemPorGrupo); }
   }catch(e){}
   document.getElementById('mg-min-inp').value=margemMin;
   document.getElementById('mg-min-txt').textContent=margemMin+'%';
   document.getElementById('alcada-ger-inp').value=alcadaGer;
   document.getElementById('taxa-juros-inp').value=taxaJuros;
   document.getElementById('taxa-ant-inp').value=taxaAnt;
+  document.getElementById('taxa-funrural-inp').value=funrural;
 }
 document.getElementById('btn-salvar-config').addEventListener('click', async()=>{
   margemMin=parseFloat(document.getElementById('mg-min-inp').value)||15;
   alcadaGer=parseFloat(document.getElementById('alcada-ger-inp').value)||10;
-  if(OK) await setDoc(configRef('geral'),{margemMin,alcadaGer,taxaJuros,taxaAnt,margemPorGrupo},{merge:true});
+  if(OK) await setDoc(configRef('geral'),{margemMin,alcadaGer,taxaJuros,taxaAnt,funrural,margemPorGrupo},{merge:true});
   document.getElementById('mg-min-txt').textContent=margemMin+'%'; toast('Configuracao salva!');
 });
 document.getElementById('btn-salvar-taxas').addEventListener('click', async()=>{
   taxaJuros=parseFloat(document.getElementById('taxa-juros-inp').value)||1.5;
   taxaAnt=parseFloat(document.getElementById('taxa-ant-inp').value)||1.0;
+  funrural=parseFloat(document.getElementById('taxa-funrural-inp').value); if(isNaN(funrural)) funrural=1.63;
   document.querySelectorAll('.grupo-mg-inp').forEach(inp=>{ margemPorGrupo[inp.dataset.grupo]=parseFloat(inp.value)||25; });
-  if(OK) await setDoc(configRef('geral'),{margemMin,alcadaGer,taxaJuros,taxaAnt,margemPorGrupo},{merge:true});
+  if(OK) await setDoc(configRef('geral'),{margemMin,alcadaGer,taxaJuros,taxaAnt,funrural,margemPorGrupo},{merge:true});
   toast('Configuracoes salvas!'); renderBaseCustosList();
 });
 
@@ -1078,15 +1095,15 @@ function updateFoot(item){
   var ns=negSacas(item);
   var ts=document.getElementById('ts-'+item.p.id), trs=document.getElementById('trs-'+item.p.id), mgEl=document.getElementById('mg-'+item.p.id);
   if(ts) ts.textContent=fmtSc(item.qty*ns);
-  if(trs) trs.textContent='R$ '+fmtBRL(item.qty*ns*precoGrao);
-  if(mgEl){ var custo=getCustoItem(item.p), negRS=ns*precoGrao, mg=negRS>0?(negRS-custo)/negRS*100:0, mc=mgClass(mg,margemMin); mgEl.innerHTML=isJunior()?'<span class="ic-mg-dot '+mc+'"></span>':'<span class="mg-'+mc+'">'+mg.toFixed(1)+'%</span>'; }
+  if(trs) trs.textContent='R$ '+fmtBRL(item.qty*ns*precoGraoLiq());
+  if(mgEl){ var custo=getCustoItem(item.p), negRS=ns*precoGraoLiq(), mg=negRS>0?(negRS-custo)/negRS*100:0, mc=mgClass(mg,margemMin); mgEl.innerHTML=isJunior()?'<span class="ic-mg-dot '+mc+'"></span>':'<span class="mg-'+mc+'">'+mg.toFixed(1)+'%</span>'; }
 }
 function renderCart(){
   var area=document.getElementById('cart-area');
   if(!cart.length){ area.innerHTML='<div class="empty-state"><div class="empty-ico">🌾</div><div class="empty-txt">Nenhum produto adicionado</div><div class="empty-sub">Selecione a categoria e toque em +</div></div>'; renderSummary(); return; }
   var junior=isJunior();
   area.innerHTML=cart.map((item,i)=>{
-    var listaSc=getPrecoListaSacas(item.p), listaRS=getPrecoLista(item.p), ns=negSacas(item), negRS=ns*precoGrao, custo=getCustoItem(item.p);
+    var listaSc=getPrecoListaSacas(item.p), listaRS=getPrecoLista(item.p), ns=negSacas(item), negRS=ns*precoGraoLiq(), custo=getCustoItem(item.p);
     var mg=negRS>0?(negRS-custo)/negRS*100:0, mc=mgClass(mg,margemMin);
     var resetBtn = item.negTouched ? '<button class="neg-reset" data-reset="'+item.p.id+'">restaurar lista</button>' : '';
     var mgCell = junior ? '<span class="ic-mg-dot '+mc+'"></span>' : '<span class="mg-'+mc+'">'+mg.toFixed(1)+'%</span>';
@@ -1101,7 +1118,8 @@ function renderCart(){
 function renderSummary(){
   var totListaSc=0,totNegSc=0,totCusto=0;
   cart.forEach(item=>{ totListaSc+=item.qty*getPrecoListaSacas(item.p); totNegSc+=item.qty*negSacas(item); totCusto+=item.qty*getCustoItem(item.p); });
-  var totNegRS=totNegSc*precoGrao;
+  var totNegRS=totNegSc*precoGraoLiq();
+  updateFunruralLine();
   document.getElementById('tot-lista-sc').textContent=fmtSc(totListaSc);
   document.getElementById('tot-neg-sc').textContent=fmtSc(totNegSc);
   document.getElementById('tot-neg-rs').textContent='~ R$ '+fmtBRL(totNegRS);
@@ -1140,7 +1158,7 @@ document.getElementById('btn-save').addEventListener('click', async()=>{
   var totListaSc=0,totNegSc=0,totLista=0,totNeg=0,totCusto=0;
   var items=cart.map(item=>{
     var listaSc=getPrecoListaSacas(item.p), listaRS=getPrecoLista(item.p), ns=negSacas(item), custo=getCustoItem(item.p);
-    var vSc=item.qty*ns, vn=vSc*precoGrao, vlSc=item.qty*listaSc, vl=item.qty*listaRS, vc=item.qty*custo;
+    var vSc=item.qty*ns, vn=vSc*precoGraoLiq(), vlSc=item.qty*listaSc, vl=item.qty*listaRS, vc=item.qty*custo;
     totListaSc+=vlSc; totNegSc+=vSc; totLista+=vl; totNeg+=vn; totCusto+=vc;
     return {id:item.p.id,nome:item.p.name,grupo:item.p.grupo,ativo:item.p.ativo||'',qty:item.qty, valorizacao:getValorizacao(item.p), precoLista:listaRS, precoListaSacas:listaSc, sacasNeg:ns, custo, totSacas:vSc, totLista:vl, totNeg:vn, totCusto:vc};
   });
@@ -1150,7 +1168,7 @@ document.getElementById('btn-save').addEventListener('click', async()=>{
     if(perfil()==='gerente'&&mgPct<alcadaGer){ toast('Margem muito baixa. Apenas o Diretor pode aprovar.'); return; }
     if(perfil()==='gerente'&&mgPct>=alcadaGer){ statusFinal='aprovada-gerente'; }
   }
-  var data={ uid:currentUser.uid, empresaId:empresaId(), vendedor:userData.nome||currentUser.email, lojaId:userData.lojaId||'', lojaNome:userData.lojaNome||'', cliente:cli, status:statusFinal, campanha:campAtual, campanhaNome:campNome, mes, obs, graoNome, precoGrao, items, totListaSacas:totListaSc, totNegSacas:totNegSc, totLista, totNeg, totCusto, margem, updatedAt:serverTimestamp() };
+  var data={ uid:currentUser.uid, empresaId:empresaId(), vendedor:userData.nome||currentUser.email, lojaId:userData.lojaId||'', lojaNome:userData.lojaNome||'', cliente:cli, status:statusFinal, campanha:campAtual, campanhaNome:campNome, mes, obs, graoNome, precoGrao, funrural, precoGraoLiquido:precoGraoLiq(), items, totListaSacas:totListaSc, totNegSacas:totNegSc, totLista, totNeg, totCusto, margem, updatedAt:serverTimestamp() };
   try{
     if(!OK){toast('Firebase nao configurado');return;}
     if(!navigator.onLine){ enqueueOffline(data); dirty=false; clearDraft(); toast('Sem internet - salvo na fila. Sincroniza ao reconectar.'); atualizarStatusOffline(); if(navigator.vibrate) navigator.vibrate([30,20,30]); return; }
@@ -1170,16 +1188,16 @@ document.getElementById('btn-pdf').addEventListener('click', ()=>{
   var totListaSc=0,totNegSc=0,totNeg=0,totCusto=0;
   var rows=cart.map((item,i)=>{
     var listaSc=getPrecoListaSacas(item.p), ns=negSacas(item), custo=getCustoItem(item.p);
-    var vSc=item.qty*ns, vn=vSc*precoGrao, vc=item.qty*custo;
+    var vSc=item.qty*ns, vn=vSc*precoGraoLiq(), vc=item.qty*custo;
     totListaSc+=item.qty*listaSc; totNegSc+=vSc; totNeg+=vn; totCusto+=vc;
-    var mg=ns*precoGrao>0?((ns*precoGrao)-custo)/(ns*precoGrao)*100:0;
+    var nsv=ns*precoGraoLiq(); var mg=nsv>0?((nsv)-custo)/(nsv)*100:0;
     var mgColor=mg>=margemMin?'#1a6b3a':mg>=0?'#c45c00':'#a12020';
     return '<tr><td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:12px">'+(i+1)+'. '+item.p.name+'</td><td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:12px;color:#555">'+item.p.grupo+'</td><td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:12px;text-align:right">'+item.qty+'</td><td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:12px;text-align:right">'+fmtSc(listaSc)+'</td><td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;font-weight:700;text-align:right;color:#8a6d1f">'+fmtSc(ns)+'</td><td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:13px;font-weight:700;text-align:right;color:#8a6d1f">'+fmtSc(vSc)+'</td><td style="padding:8px 10px;border-bottom:1px solid #eee;font-size:12px;text-align:right">R$ '+fmtBRL(vn)+'</td></tr>';
   }).join('');
-  var totNegRS=totNegSc*precoGrao, mgTotal=totNegRS>0?(totNegRS-totCusto)/totNegRS*100:0;
+  var totNegRS=totNegSc*precoGraoLiq(), mgTotal=totNegRS>0?(totNegRS-totCusto)/totNegRS*100:0;
   var mgColor=mgTotal>=margemMin?'#1a6b3a':mgTotal>=0?'#c45c00':'#a12020';
   var hoje=new Date().toLocaleDateString('pt-BR',{day:'2-digit',month:'long',year:'numeric'});
-  var html='<!DOCTYPE html><html><head><meta charset="UTF-8"/><style>body{font-family:Arial,sans-serif;color:#111;margin:0;padding:20px}.header{background:#0b3322;padding:18px 24px;border-radius:10px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center}.header h1{color:#fff;font-size:20px;margin:0}.header p{color:rgba(255,255,255,.6);font-size:12px;margin:2px 0 0}.header-right{text-align:right;color:rgba(255,255,255,.8);font-size:12px}.info-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}.info-box{background:#f0f4f9;border-radius:8px;padding:10px 14px}.info-lbl{font-size:10px;font-weight:700;letter-spacing:.1em;color:#666;text-transform:uppercase;margin-bottom:3px}.info-val{font-size:13px;font-weight:700;color:#111}table{width:100%;border-collapse:collapse;margin-bottom:16px}thead tr{background:#0b3322}thead th{padding:9px 10px;font-size:10px;font-weight:700;letter-spacing:.08em;color:rgba(255,255,255,.8);text-transform:uppercase;text-align:right}thead th:first-child{text-align:left}.summary{background:#f6efd9;border-radius:8px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}.summary-item{text-align:right}.summary-lbl{font-size:10px;color:#666;font-weight:700;text-transform:uppercase;letter-spacing:.08em}.summary-val{font-size:16px;font-weight:800}.footer{margin-top:20px;font-size:10px;color:#999;text-align:center;border-top:1px solid #eee;padding-top:10px}</style></head><body><div class="header"><div><h1>Barter Pro</h1><p>Proposta de Troca (Barter)</p></div><div class="header-right">'+hoje+'<br>Campanha: '+campNome+'<br>Mes: '+mes+'</div></div><div class="info-grid"><div class="info-box"><div class="info-lbl">Cliente</div><div class="info-val">'+cli+'</div></div><div class="info-box"><div class="info-lbl">Grao</div><div class="info-val">'+graoNome+' - R$ '+fmtBRL(precoGrao)+'/sc</div></div><div class="info-box"><div class="info-lbl">Vendedor</div><div class="info-val">'+(userData.nome||'')+'</div></div><div class="info-box"><div class="info-lbl">Loja</div><div class="info-val">'+(userData.lojaNome||'-')+'</div></div></div>'+(obs?'<div style="background:#fdf3e0;border:1px solid #e8b84b;border-radius:8px;padding:10px 14px;margin-bottom:16px;font-size:12px;color:#333">Obs: '+obs+'</div>':'')+'<table><thead><tr><th style="text-align:left">Produto</th><th>Grupo</th><th>Qtde</th><th>Lista (sc/un)</th><th>Neg. (sc/un)</th><th>Total Sacas</th><th>~ R$</th></tr></thead><tbody>'+rows+'</tbody></table><div class="summary"><div class="summary-item"><div class="summary-lbl">Sacas Lista</div><div class="summary-val" style="color:#8a6d1f">'+fmtSc(totListaSc)+'</div></div><div class="summary-item"><div class="summary-lbl">Sacas Negociado</div><div class="summary-val" style="color:#8a6d1f">'+fmtSc(totNegSc)+'</div></div><div class="summary-item"><div class="summary-lbl">Equivalente R$</div><div class="summary-val" style="color:#0b3322">R$ '+fmtBRL(totNegRS)+'</div></div><div class="summary-item"><div class="summary-lbl">Margem Media</div><div class="summary-val" style="color:'+mgColor+'">'+mgTotal.toFixed(1)+'%</div></div></div><div class="footer">Gerado em '+hoje+' - Barter Pro - Cotacao do grao ('+graoNome+'): R$ '+fmtBRL(precoGrao)+'/saca</div></body></html>';
+  var html='<!DOCTYPE html><html><head><meta charset="UTF-8"/><style>body{font-family:Arial,sans-serif;color:#111;margin:0;padding:20px}.header{background:#0b3322;padding:18px 24px;border-radius:10px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center}.header h1{color:#fff;font-size:20px;margin:0}.header p{color:rgba(255,255,255,.6);font-size:12px;margin:2px 0 0}.header-right{text-align:right;color:rgba(255,255,255,.8);font-size:12px}.info-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}.info-box{background:#f0f4f9;border-radius:8px;padding:10px 14px}.info-lbl{font-size:10px;font-weight:700;letter-spacing:.1em;color:#666;text-transform:uppercase;margin-bottom:3px}.info-val{font-size:13px;font-weight:700;color:#111}table{width:100%;border-collapse:collapse;margin-bottom:16px}thead tr{background:#0b3322}thead th{padding:9px 10px;font-size:10px;font-weight:700;letter-spacing:.08em;color:rgba(255,255,255,.8);text-transform:uppercase;text-align:right}thead th:first-child{text-align:left}.summary{background:#f6efd9;border-radius:8px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}.summary-item{text-align:right}.summary-lbl{font-size:10px;color:#666;font-weight:700;text-transform:uppercase;letter-spacing:.08em}.summary-val{font-size:16px;font-weight:800}.footer{margin-top:20px;font-size:10px;color:#999;text-align:center;border-top:1px solid #eee;padding-top:10px}</style></head><body><div class="header"><div><h1>Barter Pro</h1><p>Proposta de Troca (Barter)</p></div><div class="header-right">'+hoje+'<br>Campanha: '+campNome+'<br>Mes: '+mes+'</div></div><div class="info-grid"><div class="info-box"><div class="info-lbl">Cliente</div><div class="info-val">'+cli+'</div></div><div class="info-box"><div class="info-lbl">Grao</div><div class="info-val">'+graoNome+' - R$ '+fmtBRL(precoGrao)+'/sc</div></div><div class="info-box"><div class="info-lbl">Vendedor</div><div class="info-val">'+(userData.nome||'')+'</div></div><div class="info-box"><div class="info-lbl">Loja</div><div class="info-val">'+(userData.lojaNome||'-')+'</div></div></div>'+(obs?'<div style="background:#fdf3e0;border:1px solid #e8b84b;border-radius:8px;padding:10px 14px;margin-bottom:16px;font-size:12px;color:#333">Obs: '+obs+'</div>':'')+'<table><thead><tr><th style="text-align:left">Produto</th><th>Grupo</th><th>Qtde</th><th>Lista (sc/un)</th><th>Neg. (sc/un)</th><th>Total Sacas</th><th>~ R$</th></tr></thead><tbody>'+rows+'</tbody></table><div class="summary"><div class="summary-item"><div class="summary-lbl">Sacas Lista</div><div class="summary-val" style="color:#8a6d1f">'+fmtSc(totListaSc)+'</div></div><div class="summary-item"><div class="summary-lbl">Sacas Negociado</div><div class="summary-val" style="color:#8a6d1f">'+fmtSc(totNegSc)+'</div></div><div class="summary-item"><div class="summary-lbl">Equivalente R$</div><div class="summary-val" style="color:#0b3322">R$ '+fmtBRL(totNegRS)+'</div></div><div class="summary-item"><div class="summary-lbl">Margem Media</div><div class="summary-val" style="color:'+mgColor+'">'+mgTotal.toFixed(1)+'%</div></div></div><div class="footer">Gerado em '+hoje+' - Barter Pro - Cotacao do grao ('+graoNome+'): R$ '+fmtBRL(precoGrao)+'/saca - Funrural '+funrural+'% (liquido R$ '+fmtBRL(precoGraoLiq())+'/sc)</div></body></html>';
   var win=window.open('','_blank'); win.document.write(html); win.document.close(); setTimeout(()=>win.print(),500);
 });
 
@@ -1238,6 +1256,7 @@ function loadPrecos(){
   syncGraoInputs(); renderPrecos();
 }
 function renderPrecos(){
+  updateFunruralLine();
   var el=document.getElementById('precos-list'); var prods=getProdutos();
   if(!prods.length){ el.innerHTML='<div class="pl-empty">Nenhum produto na campanha selecionada.<br>Carregue uma tabela de custos no Diretor.</div>'; return; }
   var f=(document.getElementById('precos-busca').value||'').toLowerCase().trim(), fGrupo=document.getElementById('precos-f-grupo').value, ordem=document.getElementById('precos-ordenar').value;
@@ -1321,7 +1340,7 @@ async function checarPendencias(){
 var ST_LABEL={rascunho:'Rascunho',enviada:'Enviada',aprovada:'Aprovada','aprovada-gerente':'Aprovada Gerente',perdida:'Perdida'};
 function exportarXLSX(dados, nomeArq){
   if(!dados.length){ toast('Nenhuma cotacao para exportar'); return; }
-  var resumo=dados.map(s=>{ var mg=s.totNeg>0?(s.totNeg-s.totCusto)/s.totNeg*100:0; return {'Cliente':s.cliente||'','Vendedor':s.vendedor||'','Loja':s.lojaNome||'','Campanha':s.campanhaNome||s.campanha||'','Mes':s.mes||'','Grao':s.graoNome||'','R$/Saca':Number((s.precoGrao||0).toFixed(2)),'Status':ST_LABEL[s.status]||s.status||'','Sacas Negociadas':Number((s.totNegSacas||0).toFixed(2)),'Equivalente R$':Number((s.totNeg||0).toFixed(2)),'Custo R$':Number((s.totCusto||0).toFixed(2)),'Margem %':Number(mg.toFixed(1)),'Observacao':s.obs||''}; });
+  var resumo=dados.map(s=>{ var mg=s.totNeg>0?(s.totNeg-s.totCusto)/s.totNeg*100:0; return {'Cliente':s.cliente||'','Vendedor':s.vendedor||'','Loja':s.lojaNome||'','Campanha':s.campanhaNome||s.campanha||'','Mes':s.mes||'','Grao':s.graoNome||'','R$/Saca':Number((s.precoGrao||0).toFixed(2)),'Funrural %':Number((s.funrural!==undefined?s.funrural:0).toFixed(2)),'Status':ST_LABEL[s.status]||s.status||'','Sacas Negociadas':Number((s.totNegSacas||0).toFixed(2)),'Equivalente R$':Number((s.totNeg||0).toFixed(2)),'Custo R$':Number((s.totCusto||0).toFixed(2)),'Margem %':Number(mg.toFixed(1)),'Observacao':s.obs||''}; });
   var itens=[];
   dados.forEach(s=>{ (s.items||[]).forEach(it=>{ var negRS=it.totNeg||0, mg=negRS>0?(negRS-(it.qty*(it.custo||0)))/negRS*100:0; itens.push({'Cliente':s.cliente||'','Vendedor':s.vendedor||'','Campanha':s.campanhaNome||s.campanha||'','Grao':s.graoNome||'','R$/Saca':Number((s.precoGrao||0).toFixed(2)),'Produto':it.nome||'','Grupo':it.grupo||'','Valorizacao %':Number((it.valorizacao||0).toFixed(2)),'Qtde':it.qty||0,'Lista (sc/un)':Number((it.precoListaSacas||0).toFixed(3)),'Neg (sc/un)':Number((it.sacasNeg||0).toFixed(3)),'Sacas Total':Number((it.totSacas||0).toFixed(2)),'Custo R$':Number((it.custo||0).toFixed(2)),'~ R$':Number((it.totNeg||0).toFixed(2)),'Margem %':Number(mg.toFixed(1))}); }); });
   var wb=XLSX.utils.book_new();
@@ -1347,7 +1366,7 @@ document.getElementById('btn-dir-export-pdf').addEventListener('click', async()=
 
 async function loadDiretor(){
   await loadLojas(); renderCampListDir(); renderLojasListDir(); renderUserLojaSelect(); renderGruposMgList(); renderBaseCustosList(); loadUsers();
-  document.getElementById('taxa-juros-inp').value=taxaJuros; document.getElementById('taxa-ant-inp').value=taxaAnt;
+  document.getElementById('taxa-juros-inp').value=taxaJuros; document.getElementById('taxa-ant-inp').value=taxaAnt; document.getElementById('taxa-funrural-inp').value=funrural;
   document.getElementById('mg-min-inp').value=margemMin; document.getElementById('alcada-ger-inp').value=alcadaGer;
 }
 function renderBaseCustosList(){
