@@ -4,7 +4,7 @@
 // (Firebase, gstatic, cdnjs), evitando o problema de "atualizacao travada".
 // Para forcar atualizacao depois de alterar o app, suba o numero da versao abaixo.
 
-const VERSION = 'barter-pro-v1';
+const VERSION = 'barter-pro-v2';
 const APP_SHELL = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', (e) => {

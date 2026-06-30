@@ -39,7 +39,7 @@ button{cursor:pointer}
 #loading p{font-size:13px;color:rgba(255,255,255,.6)}
 #login-screen{position:fixed;inset:0;background:var(--navy);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 20px;z-index:200}
 .login-brand{display:flex;align-items:center;gap:10px;margin-bottom:6px}
-.login-brand-icon{width:48px;height:48px;background:var(--gold);border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:24px}
+.login-brand-icon{width:56px;height:56px;border-radius:14px;object-fit:cover;display:block;box-shadow:0 3px 10px rgba(0,0,0,.3)}
 .login-brand-name{font-size:24px;font-weight:800;color:#fff;letter-spacing:-.5px}
 .login-sub{font-size:12px;color:rgba(255,255,255,.5);margin-bottom:32px;letter-spacing:.12em;text-transform:uppercase}
 .login-card{background:#fff;border-radius:18px;padding:24px;width:100%;max-width:360px}
@@ -53,8 +53,11 @@ button{cursor:pointer}
 .hdr{background:var(--navy);padding:calc(var(--safe-t)+8px) 14px 10px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
 .hdr-brand{display:flex;align-items:center;gap:8px}
 .hdr-brand-dot{width:8px;height:8px;border-radius:50%;background:var(--gold)}
+.hdr-logo{width:28px;height:28px;border-radius:7px;object-fit:cover;flex-shrink:0}
 .hdr-title{font-size:16px;font-weight:800;color:#fff;letter-spacing:-.3px}
 .hdr-meta{font-size:10px;color:rgba(255,255,255,.5);margin-top:1px}
+.hdr-stamp{font-size:9px;color:rgba(255,255,255,.4);margin-top:1px}
+.btn-ico.spinning svg{animation:spin .8s linear infinite}
 .hdr-right{display:flex;gap:6px;align-items:center}
 .btn-ico{width:34px;height:34px;border:none;background:rgba(255,255,255,.1);border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff;flex-shrink:0}
 .btn-ico:active{background:rgba(255,255,255,.25)}
@@ -338,7 +341,7 @@ select.field{cursor:pointer}
 <div id="loading"><div class="spin"></div><p>Carregando...</p></div>
 <div id="login-screen" class="hidden">
   <div class="login-brand">
-    <div class="login-brand-icon">🌾</div>
+    <img class="login-brand-icon" src="icons/icon-192.png" alt="Barter Pro"/>
     <div class="login-brand-name">Barter Pro</div>
   </div>
   <div class="login-sub">Negociacao em grao</div>
@@ -354,16 +357,20 @@ select.field{cursor:pointer}
 <div id="app" class="hidden">
   <header class="hdr">
     <div class="hdr-brand">
-      <div class="hdr-brand-dot"></div>
+      <img class="hdr-logo" src="icons/icon-192.png" alt="Barter Pro"/>
       <div>
         <div class="hdr-title">Barter Pro</div>
         <div class="hdr-meta" id="hdr-meta"></div>
+        <div class="hdr-stamp" id="hdr-stamp"></div>
       </div>
     </div>
     <div class="hdr-right">
       <span class="role-pill" id="role-pill"></span>
       <button class="btn-ico" id="btn-hist" title="Minhas cotacoes">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+      </button>
+      <button class="btn-ico" id="btn-refresh" title="Atualizar dados">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
       </button>
       <button class="btn-ico" id="btn-logout">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
@@ -593,6 +600,7 @@ select.field{cursor:pointer}
           O Principio Ativo e opcional. Os grupos sao criados automaticamente.
         </div>
         <input type="file" id="excel-upload" accept=".xlsx,.xls" style="display:none"/>
+        <button class="btn-export" id="btn-modelo" style="width:100%;justify-content:center;margin-bottom:8px">Baixar modelo (.xlsx)</button>
         <button class="btn-primary" id="btn-excel-pick" style="margin-bottom:8px;justify-content:center">Selecionar arquivo Excel</button>
         <div id="excel-preview" style="font-size:12px;color:var(--text3)"></div>
         <button class="btn-primary" id="btn-excel-send" style="display:none;margin-top:8px;justify-content:center">Enviar para Firebase</button>
@@ -621,7 +629,8 @@ select.field{cursor:pointer}
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, getDoc,
+import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
+         collection, addDoc, updateDoc, deleteDoc, doc, getDoc,
          getDocs, query, where, orderBy, serverTimestamp, setDoc }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
@@ -642,7 +651,17 @@ const FB = {
 const COT = "cotacoes";
 const OK = FB.apiKey !== "COLE_SUA_API_KEY_AQUI";
 var app=null, auth=null, db=null;
-if(OK){ app=initializeApp(FB); auth=getAuth(app); db=getFirestore(app); }
+if(OK){
+  app=initializeApp(FB); auth=getAuth(app);
+  try{
+    // Persistencia offline (API atual do Firebase v10): cache local em IndexedDB
+    // que funciona em multiplas abas. Permite abrir e consultar o app sem internet.
+    db=initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+  }catch(e){
+    console.warn('Persistencia offline indisponivel, usando padrao:', e);
+    db=getFirestore(app);
+  }
+}
 
 function empresaId(){ return (userData&&userData.empresaId)||''; }
 function empPath(){ return 'empresas/'+empresaId(); }
@@ -793,6 +812,7 @@ function showApp(){
   perfilSel.addEventListener('change', tg); tg();
   setupMes(); buildGrupos(); renderCampSelect(); renderTabs(); renderList(''); syncGraoInputs(); renderCart();
   dirty=false;
+  setUpdateStamp();
   if(typeof atualizarStatusOffline==='function') atualizarStatusOffline();
   if(typeof syncOffline==='function') setTimeout(syncOffline,2000);
   if(typeof checarPendencias==='function') setTimeout(checarPendencias,2500);
@@ -821,6 +841,31 @@ document.getElementById('btn-login').addEventListener('click', async()=>{
 });
 document.getElementById('login-senha').addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('btn-login').click();});
 document.getElementById('btn-logout').addEventListener('click',async()=>{ if(!confirmarSeSujo()) return; if(OK) await signOut(auth); else showLogin(); });
+
+function setUpdateStamp(){
+  var el=document.getElementById('hdr-stamp'); if(!el) return;
+  var d=new Date();
+  el.textContent='Atualizado '+d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+}
+async function refreshDados(){
+  var btn=document.getElementById('btn-refresh');
+  if(!OK){ setUpdateStamp(); toast('Modo demo - sem Firebase'); return; }
+  btn.classList.add('spinning');
+  try{
+    if(navigator.onLine && typeof syncOffline==='function') await syncOffline();
+    await loadConfig(); await loadCampanhas(); await loadBaseCustos();
+    if(perfil()==='diretor'||perfil()==='gerente') await loadLojas();
+    renderCampSelect(); buildGrupos(); renderTabs();
+    renderList(document.getElementById('busca').value); renderCart();
+    if(document.getElementById('mod-precos').classList.contains('active')) loadPrecos();
+    if(document.getElementById('mod-gerente').classList.contains('active')) loadGerente();
+    if(document.getElementById('mod-diretor').classList.contains('active')) loadDiretor();
+    setUpdateStamp();
+    toast(navigator.onLine?'Dados atualizados!':'Offline - mostrando dados salvos');
+  }catch(e){ toast('Erro ao atualizar: '+e.message); }
+  finally{ btn.classList.remove('spinning'); }
+}
+document.getElementById('btn-refresh').addEventListener('click', refreshDados);
 
 function onGraoChange(){
   renderCart(); renderList(document.getElementById('busca').value);
@@ -1323,6 +1368,43 @@ function renderBaseCustosList(){
   el.querySelectorAll('[data-del-b]').forEach(btn=>{ btn.addEventListener('click',async()=>{ var bid=btn.dataset.delB, item=baseCustos.find(b=>b.id===bid); if(!confirm('Remover "'+item?.produto+'"?')) return; if(OK) await deleteDoc(docRef('custos',bid)); baseCustos=baseCustos.filter(b=>b.id!==bid); buildGrupos(); renderBaseCustosList(); toast('Removido!'); }); });
 }
 
+function gerarModeloExcel(){
+  if(typeof XLSX==='undefined'){ toast('Biblioteca de planilha nao carregou'); return; }
+  var header=['Campanha','Grupo','Produto','Princípio Ativo','Custo','Valorização','Mês Referência'];
+  var ws=XLSX.utils.aoa_to_sheet([header]);
+  // Coluna G (Mes Referencia) formatada como TEXTO para o Excel NAO converter "ago/26" em data
+  var NROWS=300;
+  for(var r=1;r<=NROWS;r++){ ws['G'+(r+1)]={t:'s',v:'',z:'@'}; }
+  if(ws['G1']) ws['G1'].z='@';
+  ws['!ref']='A1:G'+(NROWS+1);
+  ws['!cols']=[{wch:14},{wch:14},{wch:24},{wch:20},{wch:10},{wch:12},{wch:16}];
+  var wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,'Custos');
+  var instr=[
+    ['COMO PREENCHER A TABELA DE CUSTOS — Barter Pro'],
+    [''],
+    ['Coluna','O que colocar','Exemplo'],
+    ['Campanha','Nome da campanha / safra','Safra 26/27'],
+    ['Grupo','Fabricante ou categoria','Bayer'],
+    ['Produto','Nome do produto','Priori Top'],
+    ['Princípio Ativo','Opcional','azoxistrobina'],
+    ['Custo','Custo em R$ (numero)','120,50'],
+    ['Valorização','Desconto % aplicado SO na conversao para sacas (vazio = 0)','5'],
+    ['Mês Referência','Mes-base do custo — manter como TEXTO','ago/26'],
+    [''],
+    ['IMPORTANTE:'],
+    ['1) A coluna "Mês Referência" na aba Custos ja vem formatada como TEXTO.'],
+    ['   Use sempre mes/ano (ex: ago/26, jan/27). Nao deixe o Excel transformar em data.'],
+    ['2) A Valorização NAO altera o preco de lista em R$ — entra so no calculo das sacas.'],
+    ['3) Preencha uma linha por produto na aba "Custos" e importe no app: aba Diretor.']
+  ];
+  var wsI=XLSX.utils.aoa_to_sheet(instr);
+  wsI['!cols']=[{wch:20},{wch:50},{wch:16}];
+  XLSX.utils.book_append_sheet(wb,wsI,'Instrucoes');
+  XLSX.writeFile(wb,'modelo_custos_barter.xlsx');
+  toast('Modelo baixado!');
+}
+document.getElementById('btn-modelo').addEventListener('click', gerarModeloExcel);
 document.getElementById('btn-excel-pick').addEventListener('click',()=>document.getElementById('excel-upload').click());
 document.getElementById('excel-upload').addEventListener('change', function(e){
   var file=e.target.files[0]; if(!file) return;
@@ -1334,16 +1416,29 @@ document.getElementById('excel-upload').addEventListener('change', function(e){
       var ws=wb.Sheets[wb.SheetNames[0]];
       var rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
       excelData=[]; var erros=0, campSet2=new Set(), grSet=new Set();
+      var linhasData=[]; // linhas onde "Mes Referencia" veio como DATA em vez de texto
       for(var i=1;i<rows.length;i++){
         var row=rows[i];
         var campanha=String(row[0]||'').trim(), grupo=String(row[1]||'').trim(), produto=String(row[2]||'').trim(), ativo=String(row[3]||'').trim();
         var custo=parseFloat(String(row[4]||'').replace(',','.'));
         var valorizacao=parseFloat(String(row[5]||'0').replace('%','').replace(',','.')); if(isNaN(valorizacao)) valorizacao=0;
-        var mes2=normalizeMes(row[6]);
+        var rawMes=row[6];
+        var temConteudo=campanha||grupo||produto||(rawMes!==''&&rawMes!==undefined&&rawMes!==null);
+        var mesEhData=(rawMes instanceof Date)||(typeof rawMes==='number' && rawMes>1000);
+        if(mesEhData && temConteudo){ linhasData.push(i+1); }
+        var mes2=normalizeMes(rawMes);
         if(!campanha||!grupo||!produto||isNaN(custo)||!mes2){erros++;continue;}
         var pid=(grupo.substring(0,3)+produto.substring(0,10)).toLowerCase().replace(/[^a-z0-9]/g,'');
         excelData.push({id:pid+'_'+campanha.replace(/[^a-z0-9]/gi,'_').toLowerCase(),campanha,grupo,produto,ativo,custo,valorizacao,mesRef:mes2});
         campSet2.add(campanha); grSet.add(grupo);
+      }
+      if(linhasData.length){
+        excelData=[];
+        document.getElementById('btn-excel-send').style.display='none';
+        document.getElementById('excel-upload').value='';
+        var amostra=linhasData.slice(0,8).join(', ')+(linhasData.length>8?'...':'');
+        preview.innerHTML='<span style="color:var(--red);font-weight:700">Importacao bloqueada: a coluna "Mes Referencia" veio como DATA em '+linhasData.length+' linha(s) (ex: linha '+amostra+').</span><br><small style="color:var(--text3)">O Excel converteu o mes em data. Baixe o modelo acima (a coluna ja vem como texto), cole os meses no formato <strong>mes/ano</strong> (ex: ago/26) e tente de novo.</small>';
+        return;
       }
       preview.innerHTML='<strong style="color:var(--green)">'+excelData.length+' produtos lidos</strong>'+(erros?' <span style="color:var(--amber)">('+erros+' linhas ignoradas)</span>':'')+'<br><small style="color:var(--text3)">Campanhas: '+[...campSet2].join(', ')+'</small><br><small style="color:var(--text3)">Grupos: '+[...grSet].join(', ')+'</small>';
       document.getElementById('btn-excel-send').style.display='flex';
